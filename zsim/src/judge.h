@@ -1,0 +1,124 @@
+#ifndef JUDGE_H_
+#define JUDGE_H_
+
+#include <algorithm>
+#include <random>
+#include <list>
+#include <stdint.h>
+#include "galloc.h"
+
+enum JudgeScheme {
+    LRU,
+    LFU,
+    RANDOM,
+};
+
+class Judge {
+   protected:
+    uint32_t numLines;
+    std::list<uint32_t> history;
+    uint32_t* scores;
+
+   public:
+    Judge(uint32_t lines) : numLines(lines) {
+        scores = gm_calloc<uint32_t>(numLines);
+    }
+
+    virtual ~Judge();
+
+    // Update scores based upon cache hit
+    virtual void updateOnHit(const uint32_t id) = 0;
+
+    // Update history upon eviction
+    // History list is ordered by MRU and can be no longer than half the size of the cache
+    virtual void updateHistory(const uint32_t victim);
+
+    // Suggest a line to be evicted from the cache
+    // This should be overriden by each subclass
+    template <typename C>
+    uint32_t findVictim(C cands) {
+        uint32_t bestCand = 0;
+        uint32_t bestScore = -1;  // uint32_t max
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            if (scores[*ci] <= bestScore) {
+                bestCand = *ci;
+                bestScore = scores[*ci];
+            }
+        }
+        return bestCand;
+    }
+
+    // Test if a given line is in the eviction history
+    virtual bool inHistory(const uint32_t id);
+};
+
+class LRUJudge : public Judge {
+   private:
+    uint32_t timestamp = 0;
+
+   public:
+    LRUJudge(uint32_t lines) : Judge(lines) {}
+
+    void updateOnHit(const uint32_t id) override {
+        scores[id] = timestamp++;
+    }
+
+    template <typename C>
+    uint32_t findVictim(C cands) {
+        uint32_t bestCand = 0;
+        uint32_t bestScore = -1;  // uint32_t max
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            if (scores[*ci] <= bestScore) {
+                bestCand = *ci;
+                bestScore = scores[*ci];
+            }
+        }
+        return bestCand;
+    }
+};
+
+class LFUJudge : public Judge {
+   public:
+    LFUJudge(uint32_t lines) : Judge(lines) {}
+
+    void updateOnHit(const uint32_t id) override {
+        scores[id]++;
+    }
+
+    template <typename C>
+    uint32_t findVictim(C cands) {
+        uint32_t bestCand = 0;
+        uint32_t bestScore = -1;  // uint32_t max
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            if (scores[*ci] <= bestScore) {
+                bestCand = *ci;
+                bestScore = scores[*ci];
+            }
+        }
+        return bestCand;  
+    }
+};
+
+class RandomJudge : public Judge {
+   public:
+    RandomJudge(uint32_t lines) : Judge(lines) {}
+
+    void updateOnHit(const uint32_t id) override {}
+
+    // Pick a random element from cands
+    // We can't query the size of cands or use array indices
+    // Opt for reservoir sampling instead
+    template <typename C>
+    uint32_t findVictim(C cands) {
+        int victim = 0;
+        int i = 1;
+        for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+            if (rand() % i++ == 0) {
+                victim = *ci;
+            }
+        }
+        return victim;
+    }
+};
+
+#endif

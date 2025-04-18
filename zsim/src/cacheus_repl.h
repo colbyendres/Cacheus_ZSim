@@ -1,143 +1,128 @@
 #ifndef CACHEUS_REPL_H_
 #define CACHEUS_REPL_H_
 
+#include "judge.h"
 #include "repl_policies.h"
 
-enum JudgeScheme {
-    LRU,
-    LFU,
-    RANDOM,
-};
-
-class History {
-    protected:
-        uint32_t numLines;
-        uint32_t* history;
-
-    public:
-        History(uint32_t lines) : numLines(lines) {
-            history = gm_calloc<uint32_t>(numLines);
-        }
-
-        virtual ~History() {
-            gm_free(history);
-        };
-
-        // Update history based on cache miss / cache hit
-        virtual void updateHistory(const uint32_t id, const bool hit);
-
-        // Make prediction
-        virtual uint32_t makePrediction(const uint32_t id);
-};
-
-class LRUHistory : public History {
-    public:
-        LRUHistory(uint32_t lines) : History(lines) {}
-
-        void updateHistory(const uint32_t id, const bool hit) override {
-
-        }
-
-        uint32_t makePrediction(const uint32_t id) override {
-            return 0;
-        }
-    
-    // TODO
-};
-
-class LFUHistory : public History {
-    public:
-        LFUHistory(uint32_t lines) : History(lines) {}
-    
-        void updateHistory(const uint32_t id, const bool hit) override {
-
-        }
-
-        uint32_t makePrediction(const uint32_t id) override {
-            return 0;
-        }
-    // TODO
-};
-
-class RandomHistory : public History {
-    public:
-        RandomHistory(uint32_t lines) : History(lines) {}
-
-        void updateHistory(const uint32_t id, const bool hit) override {
-
-        }
-
-        uint32_t makePrediction(const uint32_t id) override {
-            return 0;
-        }
-    // TODO
-};
-
 class CacheusReplPolicy : public ReplPolicy {
-    protected:
-        uint32_t numLines;
-        uint32_t* array;
-        JudgeScheme a_scheme;
-        JudgeScheme b_scheme;
-        History* A;
-        History* B;
-        float lr;
-        float w_a;
-        float w_b;
-        uint32_t timestamp;
+   protected:
+    uint32_t numLines;  // lines in cache
+    Judge* A;
+    Judge* B;
+    float lr;  // learning rate
+    float prev_lr = 0; // NOTE: What should this be initialized to?
+    uint32_t hits = 0;  // hits per interval
+    uint32_t prev_hits = 0;
+    uint8_t restart_count = 0;  // times hit rate deteriorates
+    float w_a;                  // weight associated with judge A
+    float w_b;
+    std::mt19937 gen;  // RNG for picking judges if opinions differ
+    std::uniform_real_distribution<> sampler;
+    uint32_t timestep = 1;  // timesteps since last LR update
 
-    public:
-        CacheusReplPolicy(uint32_t lines, JudgeScheme a, JudgeScheme b, float l = 0.01) : numLines(lines), a_scheme(a), b_scheme(b), lr(l) {
-            array = gm_calloc<uint32_t>(numLines);
-            A = getHistoryFromEnum(a_scheme, numLines);
-            B = getHistoryFromEnum(b_scheme, numLines);
-            timestamp = 0;
-            w_a = 0.5;
-            w_b = 0.5;
+   public:
+    CacheusReplPolicy(uint32_t lines, JudgeScheme a, JudgeScheme b, float l = 0.01) : numLines(lines), lr(l), gen(std::random_device{}()), sampler(0, 1) {
+        A = getJudgeFromEnum(a, numLines);
+        B = getJudgeFromEnum(b, numLines);
+        w_a = 0.5;
+        w_b = 0.5;
+    }
+
+    ~CacheusReplPolicy() = default;
+
+    // Cache hit
+    void update(uint32_t id, const MemReq* req) {
+        A->updateOnHit(id);
+        B->updateOnHit(id);
+        if (timestep >= numLines) {
+            updateLR();
+        }
+        timestep++;
+    }
+
+    // Cache miss, insert new line?
+    void replaced(uint32_t id) {
+        updateWeights(id);
+        if (timestep >= numLines) {
+            updateLR();
+        }
+        timestep++;
+    }
+
+    // Rank candidates for replacement
+    template <typename C>
+    inline uint32_t rank(const MemReq* req, C cands) {
+        uint32_t candA = A->findVictim(cands);
+        uint32_t candB = B->findVictim(cands);
+
+        if (candA == candB) {  // Judges agree, don't modify state
+            return candA;
         }
 
-        ~CacheusReplPolicy() {
-            gm_free(array);
+        if (sampler(gen) <= w_a) {  // Take A's advice
+            A->updateHistory(candA);
+            return candA;
+        } else {  // Take B's advice
+            B->updateHistory(candB);
+            return candB;
         }
+    }
 
-        // Cache hit
-        void update(uint32_t id, const MemReq* req) {
+    DECL_RANK_BINDINGS;
 
+   private:
+    // Determine which Judge subclass to use from enum
+    Judge* getJudgeFromEnum(const JudgeScheme p, uint32_t lines) {
+        switch (p) {
+            case JudgeScheme::LRU:
+                return new LRUJudge(lines);
+            case JudgeScheme::LFU:
+                return new LFUJudge(lines);
+            case JudgeScheme::RANDOM:
+                return new RandomJudge(lines);
+            default:
+                throw std::runtime_error("Unrecognized scheme");
         }
+    }
 
-        // New line inserted
-        void replaced(uint32_t id) {
-
-        }
-
-        // Rank candidates for replacement
-        template <typename C> 
-        inline uint32_t rank(const MemReq* req, C cands) {
-            return 0;
-        }
-
-        DECL_RANK_BINDINGS;
-
-    private:
-        // Determine which History subclass to use from enum
-        History* getHistoryFromEnum(const JudgeScheme p, uint32_t lines) {
-            switch (p) {
-                case JudgeScheme::LRU: return new LRUHistory(lines);
-                case JudgeScheme::LFU: return new LFUHistory(lines);
-                case JudgeScheme::RANDOM: return new RandomHistory(lines);
-                default: throw std::runtime_error("Unrecognized scheme");
+    // Update learning rate after preset amount of iterations
+    void updateLR() {
+        float delta_lr = lr - prev_lr;
+        if (delta_lr != 0) {
+            // 1 if sign(delta_lr) = sign(delta_hr), -1 else
+            // We can't compute delta_hr directly due to underflow
+            int sign = std::signbit(delta_lr) == (prev_hits >= hits) ? 1 : -1;
+            prev_lr = lr;
+            lr = std::max(lr + sign * std::fabs(lr * delta_lr), 0.001f);
+            restart_count = 0;
+        } else {
+            if (hits == 0 || prev_hits >= hits) {  // performance degradation
+                restart_count++;
+            }
+            if (restart_count >= 10) {  // performance is bad, reset learning rate
+                lr = sampler(gen);      // pick LR in (0, 1)
+                prev_lr = lr;
+                restart_count = 0;
             }
         }
+        // Reset timestep
+        prev_hits = hits;
+        hits = 0;
+        timestep = 0;
+    }
 
-        // Update learning rate after preset amount of iterations
-        void updateLR() {
-
+    // Update weights after cache miss
+    // I suspect this will be a bottleneck, since the history is implemented as a list
+    void updateWeights(const uint32_t id) {
+        if (A->inHistory(id)) {
+            w_a *= std::exp(-lr);
         }
-
-        // Update weights after predictionsls
-        void updateWeights() {
-
+        if (B->inHistory(id)) {
+            w_b *= std::exp(-lr);
         }
-
+        // Normalize to ensure w_a + w_b = 1
+        w_a = w_a / (w_a + w_b);
+        w_b = 1 - w_a;
+    }
 };
-#endif // end header guard
+#endif  // end header guard
