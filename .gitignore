@@ -33,3 +33,8 @@
 
 build/
 outputs/
+benchmarks/
+
+*.log
+.vscode
+zsim/.sconsign.dblite
