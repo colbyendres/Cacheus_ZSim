@@ -28,7 +28,10 @@ class CacheusReplPolicy : public ReplPolicy {
         w_b = 0.5;
     }
 
-    ~CacheusReplPolicy() = default;
+    ~CacheusReplPolicy() {
+        delete A;
+        delete B;
+    }
 
     // Cache hit
     void update(uint32_t id, const MemReq* req) {
