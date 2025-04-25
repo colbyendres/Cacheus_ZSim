@@ -1,0 +1,29 @@
+#!/bin/sh
+
+if [ "$#" -ne 4 ]; then
+    echo ""
+    echo "Usage: ./cacheus <suite> <benchmark> <judge_A> <judge_B>"
+    echo "    (suite) benchmarks: "
+    echo "      -- (SPEC) bzip2 gcc mcf hmmer sjeng libquantum xalancbmk milc cactusADM leslie3d namd soplex calculix lbm"
+    echo "      -- (PARSEC) blackscholes bodytrack canneal dedup fluidanimate freqmine streamcluster swaptions x264"
+    echo "    judges: LRU LFU Random"
+else
+    suite=$1
+    bench=$2
+    judge_a=$3
+    judge_b=$4
+    repl="${judge_a}_${judge_b}"
+  
+    # your simulation results will be saved to outputs/cacheus/$repl/$bench/
+    if [ "$suite" = "SPEC" ]; then
+        mkdir -p outputs/cacheus_$repl/${bench}
+        echo "./build/opt/zsim configs/cacheus/$repl/${bench}.cfg > outputs/cacheus_$repl/${bench}/${bench}.log 2>&1"
+        ./build/opt/zsim configs/cacheus/$repl/${bench}.cfg > outputs/cacheus_$repl/${bench}/${bench}.log 2>&1
+    elif [ "$suite" = "PARSEC" ]; then
+        mkdir -p outputs/cacheus_$repl/${bench}_8c_simlarge
+        echo "./build/opt/zsim configs/cacheus/$repl/${bench}_8c_simlarge.cfg > outputs/cacheus_$repl/${bench}_8c_simlarge/${bench}.log 2>&1"
+        ./build/opt/zsim configs/cacheus/$repl/${bench}_8c_simlarge.cfg > outputs/cacheus_$repl/${bench}_8c_simlarge/${bench}.log 2>&1
+    else
+        echo "No such benchmark suite, please specify SPEC or PARSEC"
+    fi
+fi
