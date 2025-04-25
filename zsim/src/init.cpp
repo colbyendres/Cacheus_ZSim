@@ -166,8 +166,8 @@ BaseCache* BuildCacheBank(Config& config, const string& prefix, g_string& name, 
     } else if (replType == "Rand") {
         rp = new RandReplPolicy(candidates);
     } else if (replType == "Cacheus") {
-        JudgeScheme scheme_a = JudgeScheme::LRU; // TODO: Placeholder
-        JudgeScheme scheme_b = JudgeScheme::LFU; // TODO: Placeholder
+        JudgeScheme scheme_a = JudgeScheme::LFU; // TODO: Placeholder
+        JudgeScheme scheme_b = JudgeScheme::RANDOM; // TODO: Placeholder
 	    rp = new CacheusReplPolicy(numLines, scheme_a, scheme_b);
     } else if (replType == "WayPart" || replType == "Vantage" || replType == "IdealLRUPart") {
         if (replType == "WayPart" && arrayType != "SetAssoc") panic("WayPart replacement requires SetAssoc array");
