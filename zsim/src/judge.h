@@ -11,8 +11,8 @@ enum JudgeScheme {
     LRU,
     LFU,
     RANDOM,
-    LRU_SR,
-    LFU_CR,
+    LRUSR,
+    LFUCR,
 };
 
 class Judge {

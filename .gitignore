@@ -32,8 +32,8 @@
 *.app
 
 build/
-outputs/
 benchmarks/
+venv/
 
 *.log
 .vscode
