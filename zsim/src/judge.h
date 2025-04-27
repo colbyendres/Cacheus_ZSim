@@ -11,6 +11,8 @@ enum JudgeScheme {
     LRU,
     LFU,
     RANDOM,
+    LRUSR,
+    LFUCR,
 };
 
 class Judge {
@@ -121,4 +123,90 @@ class RandomJudge : public Judge {
     }
 };
 
+class LRUScanResistant : public Judge {
+    private:
+     uint32_t timestamp = 0;
+     uint32_t* accessCount;  // This tracks the number of accesses to prevent scan pollution, the important upgrade
+ 
+    public:
+     LRUScanResistant(uint32_t lines) : Judge(lines) {
+         accessCount = gm_calloc<uint32_t>(numLines);
+     }
+ 
+     ~LRUScanResistant() {
+         gm_free(accessCount);
+     }
+ 
+     void updateOnHit(const uint32_t id) override {
+         accessCount[id]++;
+         // Only update timestamp if accessed at least twice to resist scans
+         if (accessCount[id] >= 2) {
+             scores[id] = timestamp++;
+         } else {
+             scores[id] = 0;  // Items with single access have lowest priority
+         }
+     }
+ 
+     template <typename C>
+     uint32_t findVictim(C cands) { //LOW SCORES CHOSEN
+         uint32_t bestCand = 0;
+         uint32_t bestScore = -1; 
+         for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) { 
+             if (scores[*ci] <= bestScore) {
+                 bestCand = *ci;
+                 bestScore = scores[*ci];
+             }
+         }
+         // Reset access count for evicted item
+         accessCount[bestCand] = 0;
+         return bestCand;
+     }
+};
+ 
+class LFUChurnResistant : public Judge {
+    private:
+     uint32_t timestamp = 0;
+     static const uint32_t AGE_INTERVAL = 1000;  // Age scores every 1000 hits. This defines how often (1000 hits) to age the scores.
+     uint32_t* lastAccess;  // Tracks last time it was accessed
+ 
+    public:
+     LFUChurnResistant(uint32_t lines) : Judge(lines) {
+         lastAccess = gm_calloc<uint32_t>(numLines);
+     }
+ 
+     ~LFUChurnResistant() {
+         gm_free(lastAccess);
+     }
+ 
+     void updateOnHit(const uint32_t id) override {
+         scores[id]++;
+         lastAccess[id] = timestamp;
+         // Periodically age scores to prevent churn
+         if (timestamp % AGE_INTERVAL == 0) {
+             for (uint32_t i = 0; i < numLines; i++) {
+                 if (timestamp - lastAccess[i] >= AGE_INTERVAL) { //If it hasnt been accessed past 1000 hits
+                     scores[i] = scores[i] / 2;  // Half the score
+                 }
+             }
+         }
+         timestamp++;
+     }
+ 
+     template <typename C>
+     uint32_t findVictim(C cands) { //LOW SCORES CHOSEN
+         uint32_t bestCand = 0;
+         uint32_t bestScore = -1; 
+         for (auto ci = cands.begin(); ci != cands.end(); ci.inc()) {
+             if (scores[*ci] <= bestScore) {
+                 bestCand = *ci;
+                 bestScore = scores[*ci];
+             }
+         }
+         // Reset score and last access for evicted item back to 0
+         scores[bestCand] = 0;
+         lastAccess[bestCand] = 0;
+         return bestCand;
+     }
+};
+ 
 #endif

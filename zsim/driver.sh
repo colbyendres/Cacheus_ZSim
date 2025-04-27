@@ -11,11 +11,16 @@ PARSEC_BENCHMARKS=(
   freqmine streamcluster swaptions x264
 )
 
-# Define the 3 judge combinations
+# Define the 8 judge combinations
 JUDGE_COMBOS=(
 #  "LRU LFU"
 #  "LRU Random"
-   "LFU Random"
+#  "LFU Random"
+#  "LRUSR LFU"
+#  "LRU LFUCR"
+#  "LRUSR LFUCR"
+#  "LRUSR Random"
+#  "LFUCR Random"
 )
 
 # Run for SPEC suite
