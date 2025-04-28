@@ -28,13 +28,14 @@
 
 # Executables
 *.exe
-*.out
+#*.out
 *.app
 
 build/
 benchmarks/
 venv/
+outputs_copy/
 
-*.log
+#*.log
 .vscode
 zsim/.sconsign.dblite
